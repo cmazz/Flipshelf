@@ -91,3 +91,5 @@ dialog label{display:block;margin:10px 0;font-size:14px;color:var(--mute)}
 .imgrow span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imgrow .acts{display:flex;gap:6px}
 .imgrow .btn{padding:3px 10px;font-size:13px}
+
+.badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--accent);color:#fff;font:600 12px/20px system-ui,sans-serif;text-align:center;vertical-align:middle}
