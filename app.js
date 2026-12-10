@@ -530,7 +530,20 @@
     } catch (e) { loadTxt.textContent = "Couldn’t open this PDF: " + ((e && e.message) || e); loadBar.style.width = "0"; }
   }
   function updateCount() { if (flip) countEl.textContent = "Page " + (flip.getCurrentPageIndex() + 1) + " of " + flip.getPageCount(); }
-  function destroyBook() { try { if (flip) flip.destroy(); } catch (e) {} flip = null; bookEl.textContent = ""; bookEl.removeAttribute("style"); bookEl.className = ""; }
+  // The flipbook library removes its container element from the page when destroyed,
+  // so always make sure a fresh, attached #book exists before the next one is built.
+  function destroyBook() {
+    try { if (flip) flip.destroy(); } catch (e) {}
+    flip = null;
+    if (!bookEl.isConnected) {
+      var fresh = document.createElement("div");
+      fresh.id = "book";
+      $("stage").insertBefore(fresh, $("next"));
+      bookEl = fresh;
+    } else {
+      bookEl.textContent = ""; bookEl.removeAttribute("style"); bookEl.className = "";
+    }
+  }
   function closeReader(silent) {
     token++; current = null; reader.classList.remove("open"); document.body.style.overflow = ""; destroyBook();
     if (!silent && /^#\/m\//.test(location.hash)) location.hash = "#/";
