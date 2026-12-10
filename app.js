@@ -2,7 +2,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var cfg = window.FLIPSHELF || {};
-  var view = $("view");
+  var view = $("view");   // current page container (replaced on every route)
   var MAX_PAGES = 120;
   var BUCKET = "magazines";
 
@@ -135,6 +135,9 @@
     if (parts[0] === "embed" && parts[1]) { openMagazineById(parts[1], true); return; }
     if (parts[0] === "m" && parts[1]) { openMagazineById(parts[1], false); return; }
     closeReader(true);
+    view = el("div");
+    $("view").textContent = "";
+    $("view").appendChild(view);
     if (parts[0] === "mine") { $("navMine").classList.add("on"); renderMine(); }
     else if (parts[0] === "admin") { $("navAdmin").classList.add("on"); renderAdmin(); }
     else { $("navBrowse").classList.add("on"); renderBrowse(); }
@@ -155,7 +158,8 @@
   // ---------- browse ----------
   var browseQuery = "", browseCat = 0;
   async function renderBrowse() {
-    view.textContent = "";
+    var v = view;
+    v.textContent = "";
     if (!cats.length) await loadCats();
     var search = el("input", { class: "search", type: "search", placeholder: "Search magazines…", "aria-label": "Search magazines" });
     search.value = browseQuery;
@@ -167,9 +171,9 @@
         chips.appendChild(el("button", { class: "chip" + (browseCat === c.id ? " on" : ""), text: c.name, onclick: function () { browseCat = c.id; paintChips(); load(); } }));
       });
     }
-    view.appendChild(el("h1", { text: "Read something" }));
-    view.appendChild(el("p", { class: "lead", text: "PDFs published as page-turning magazines." }));
-    view.appendChild(search); view.appendChild(chips); view.appendChild(grid);
+    v.appendChild(el("h1", { text: "Read something" }));
+    v.appendChild(el("p", { class: "lead", text: "PDFs published as page-turning magazines." }));
+    v.appendChild(search); v.appendChild(chips); v.appendChild(grid);
     paintChips();
     var timer;
     search.addEventListener("input", function () { browseQuery = search.value.trim(); clearTimeout(timer); timer = setTimeout(load, 250); });
@@ -195,10 +199,11 @@
 
   // ---------- my magazines ----------
   async function renderMine() {
-    view.textContent = "";
-    view.appendChild(el("h1", { text: "My magazines" }));
+    var v = view;
+    v.textContent = "";
+    v.appendChild(el("h1", { text: "My magazines" }));
     if (!user) {
-      view.appendChild(el("div", { class: "empty" }, [el("b", { text: "Sign in to upload" }),
+      v.appendChild(el("div", { class: "empty" }, [el("b", { text: "Sign in to upload" }),
         el("button", { class: "btn", text: "Sign in or create account", onclick: function () { openAuth("up"); } })]));
       return;
     }
@@ -206,7 +211,7 @@
     if (!me) await loadProfile();
     var list = el("div");
     if (!isApproved()) {
-      view.appendChild(el("div", { class: "notice" }, [
+      v.appendChild(el("div", { class: "notice" }, [
         el("b", { text: me && me.status === "suspended" ? "Your account is suspended." : "Your account is waiting for approval." }),
         el("div", { text: me && me.status === "suspended" ? "You can still read magazines, but you can’t upload." : "You can read everything now. Uploading unlocks once an admin approves you." })
       ]));
@@ -235,9 +240,9 @@
         e.preventDefault();
         upload(file.files[0], title.value.trim(), desc.value.trim(), parseInt(catSel.value, 10) || null, vis.value, go, msg);
       });
-      view.appendChild(form);
+      v.appendChild(form);
     }
-    view.appendChild(list);
+    v.appendChild(list);
     loadMine(list);
   }
 
@@ -306,16 +311,17 @@
 
   // ---------- admin ----------
   async function renderAdmin() {
-    view.textContent = "";
+    var v = view;
+    v.textContent = "";
     if (!isAdmin()) {
-      view.appendChild(el("h1", { text: "Admin" }));
-      view.appendChild(el("div", { class: "empty" }, [el("b", { text: "Admins only" }), document.createTextNode(user ? "Your account isn’t an admin." : "Sign in with an admin account.")]));
+      v.appendChild(el("h1", { text: "Admin" }));
+      v.appendChild(el("div", { class: "empty" }, [el("b", { text: "Admins only" }), document.createTextNode(user ? "Your account isn’t an admin." : "Sign in with an admin account.")]));
       return;
     }
     if (!cats.length) await loadCats();
     var root = el("div", { class: "admin" });
-    view.appendChild(el("h1", { text: "Admin" }));
-    view.appendChild(root);
+    v.appendChild(el("h1", { text: "Admin" }));
+    v.appendChild(root);
     var secReports = el("div"), secPeople = el("div"), secInvites = el("div"), secMags = el("div"), secCats = el("div");
     [secReports, secPeople, secInvites, secMags, secCats].forEach(function (s) { root.appendChild(s); });
     loadReports(secReports); loadPeople(secPeople); loadInvites(secInvites, secPeople); loadAllMags(secMags); loadCatAdmin(secCats);
