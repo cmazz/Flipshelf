@@ -76,7 +76,7 @@
   async function removeMagazine(m) {
     var d = await sb.from("magazines").delete().eq("id", m.id);
     if (d.error) { toast(d.error.message); return false; }
-    await sb.storage.from(BUCKET).remove([m.pdf_path, m.cover_path]);
+    await sb.storage.from(BUCKET).remove([m.pdf_path, m.cover_path].concat(m.image_paths || []).filter(Boolean));
     return true;
   }
 
@@ -216,7 +216,40 @@
         el("div", { text: me && me.status === "suspended" ? "You can still read magazines, but you can’t upload." : "You can read everything now. Uploading unlocks once an admin approves you." })
       ]));
     } else {
+      var kindSel = el("select", null, [el("option", { value: "pdf", text: "A PDF file" }), el("option", { value: "images", text: "A set of images (JPG, PNG, WebP)" })]);
       var file = el("input", { type: "file", accept: "application/pdf" });
+      var imgIn = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: "multiple" });
+      var imgList = el("div", { class: "imglist" });
+      var pdfLabel = el("label", { text: "PDF file (up to 50 MB)" }, [file]);
+      var imgBox = el("div", null, [
+        el("label", { text: "Images: pick them all at once, then put them in order. The first one is the cover." }, [imgIn]),
+        imgList
+      ]);
+      imgBox.style.display = "none";
+      var picked = [];
+      function paintImgs() {
+        imgList.textContent = "";
+        picked.forEach(function (f, i) {
+          function mv(d) { return function () { var t = picked[i]; picked[i] = picked[i + d]; picked[i + d] = t; paintImgs(); }; }
+          imgList.appendChild(el("div", { class: "imgrow" }, [
+            el("span", { text: (i + 1) + ". " + f.name }),
+            el("span", { class: "acts" }, [
+              i > 0 ? el("button", { type: "button", class: "btn ghost", text: "↑", "aria-label": "Move earlier", onclick: mv(-1) }) : null,
+              i < picked.length - 1 ? el("button", { type: "button", class: "btn ghost", text: "↓", "aria-label": "Move later", onclick: mv(1) }) : null,
+              el("button", { type: "button", class: "btn ghost", text: "✕", "aria-label": "Remove", onclick: function () { picked.splice(i, 1); paintImgs(); } })
+            ])
+          ]));
+        });
+      }
+      imgIn.addEventListener("change", function () {
+        picked = Array.from(imgIn.files).sort(function (x, y) { return x.name.localeCompare(y.name, undefined, { numeric: true }); });
+        if (picked.length && !title.value) title.value = picked[0].name.replace(/\.[^.]+$/, "").replace(/[_-]?\d+$/, "").replace(/[_-]+/g, " ").trim();
+        paintImgs();
+      });
+      kindSel.addEventListener("change", function () {
+        pdfLabel.style.display = kindSel.value === "pdf" ? "" : "none";
+        imgBox.style.display = kindSel.value === "images" ? "" : "none";
+      });
       var title = el("input", { type: "text", maxlength: "120", placeholder: "Title" });
       var desc = el("textarea", { maxlength: "500", rows: "2", placeholder: "Optional description" });
       var catSel = el("select", null, cats.map(function (c) { return el("option", { value: String(c.id), text: c.name }); }));
@@ -224,8 +257,10 @@
       var go = el("button", { class: "btn", type: "submit", text: "Publish" });
       var msg = el("p", { class: "err" });
       var form = el("form", { class: "panel" }, [
-        el("h2", { text: "Upload a PDF" }),
-        el("label", { text: "PDF file (up to 50 MB)" }, [file]),
+        el("h2", { text: "Publish a magazine" }),
+        el("label", { text: "What are you uploading?" }, [kindSel]),
+        pdfLabel,
+        imgBox,
         el("label", { text: "Title" }, [title]),
         el("label", { text: "Description" }, [desc]),
         el("label", { text: "Category" }, [catSel]),
@@ -238,7 +273,9 @@
       });
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        upload(file.files[0], title.value.trim(), desc.value.trim(), parseInt(catSel.value, 10) || null, vis.value, go, msg);
+        var cat = parseInt(catSel.value, 10) || null;
+        if (kindSel.value === "images") uploadImages(picked, title.value.trim(), desc.value.trim(), cat, vis.value, go, msg);
+        else upload(file.files[0], title.value.trim(), desc.value.trim(), cat, vis.value, go, msg);
       });
       v.appendChild(form);
     }
@@ -265,7 +302,7 @@
       var cn = catName(m.category_id);
       list.appendChild(el("div", { class: "mine" }, [
         el("img", { src: url(m.cover_path), alt: "" }),
-        el("div", null, [el("h3", { text: m.title }), el("small", { text: m.pages + " pages · " + (m.visibility === "public" ? "Public" : "Unlisted") + (cn ? " · " + cn : "") })]),
+        el("div", null, [el("h3", { text: m.title }), el("small", { text: m.pages + (m.kind === "images" ? " images · " : " pages · ") + (m.visibility === "public" ? "Public" : "Unlisted") + (cn ? " · " + cn : "") })]),
         acts
       ]));
     });
@@ -304,6 +341,69 @@
       toast("Published!");
       renderMine();
     } catch (e) {
+      msg.textContent = "Upload failed: " + ((e && e.message) || e);
+      btn.disabled = false; btn.textContent = "Publish";
+    }
+  }
+
+  function loadBitmap(file) {
+    if (window.createImageBitmap) return createImageBitmap(file);
+    return new Promise(function (res, rej) {
+      var u = URL.createObjectURL(file), im = new Image();
+      im.onload = function () { URL.revokeObjectURL(u); res(im); };
+      im.onerror = function () { rej(new Error("Couldn’t read " + file.name)); };
+      im.src = u;
+    });
+  }
+  function drawPage(bmp, W, H) {
+    var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    var sc = Math.min(W / bmp.width, H / bmp.height), w = bmp.width * sc, h = bmp.height * sc;
+    ctx.drawImage(bmp, (W - w) / 2, (H - h) / 2, w, h);
+    return cv;
+  }
+  function toJpeg(cv, q) { return new Promise(function (r) { cv.toBlob(r, "image/jpeg", q); }); }
+
+  async function uploadImages(files, title, desc, categoryId, visibility, btn, msg) {
+    msg.textContent = "";
+    if (!files.length) { msg.textContent = "Choose some images first."; return; }
+    if (files.length > MAX_PAGES) { msg.textContent = "Up to " + MAX_PAGES + " images per magazine."; return; }
+    if (!title) { msg.textContent = "Add a title."; return; }
+    btn.disabled = true;
+    var id = uuid(), folder = user.id + "/" + id, uploaded = [];
+    try {
+      var first = await loadBitmap(files[0]);
+      var ratio = first.width / first.height;
+      var W = ratio >= 1 ? 1600 : Math.round(1600 * ratio), H = ratio >= 1 ? Math.round(1600 / ratio) : 1600;
+      var paths = [], coverPath = folder + "/cover.jpg";
+      for (var i = 0; i < files.length; i++) {
+        btn.textContent = "Page " + (i + 1) + " of " + files.length + "…";
+        var bmp = i === 0 ? first : await loadBitmap(files[i]);
+        var cv = drawPage(bmp, W, H);
+        if (bmp.close) bmp.close();
+        var blob = await toJpeg(cv, 0.85);
+        var p = folder + "/p" + String(i + 1).padStart(3, "0") + ".jpg";
+        var up = await sb.storage.from(BUCKET).upload(p, blob, { contentType: "image/jpeg" });
+        if (up.error) throw up.error;
+        uploaded.push(p); paths.push(p);
+        if (i === 0) {
+          var sm = document.createElement("canvas"); sm.width = 480; sm.height = Math.round(480 / ratio);
+          sm.getContext("2d").drawImage(cv, 0, 0, sm.width, sm.height);
+          var cu = await sb.storage.from(BUCKET).upload(coverPath, await toJpeg(sm, 0.85), { contentType: "image/jpeg" });
+          if (cu.error) throw cu.error;
+          uploaded.push(coverPath);
+        }
+      }
+      var ins = await sb.from("magazines").insert({
+        id: id, owner: user.id, owner_name: (me && me.display_name) || (user.email || "").split("@")[0] || "Anonymous",
+        title: title, description: desc, category_id: categoryId, kind: "images", pdf_path: null, image_paths: paths,
+        cover_path: coverPath, pages: paths.length, ratio: ratio, visibility: visibility
+      });
+      if (ins.error) throw ins.error;
+      toast("Published!");
+      renderMine();
+    } catch (e) {
+      if (uploaded.length) await sb.storage.from(BUCKET).remove(uploaded);
       msg.textContent = "Upload failed: " + ((e && e.message) || e);
       btn.disabled = false; btn.textContent = "Publish";
     }
@@ -495,27 +595,44 @@
     countEl.textContent = ""; loadEl.classList.add("on"); loadBar.style.width = "0"; loadTxt.textContent = "Preparing pages…";
     destroyBook();
     try {
-      var pdf = await pdfjsLib.getDocument({ url: url(m.pdf_path) }).promise;
-      var n = Math.min(pdf.numPages, MAX_PAGES);
       var ratio = m.ratio || 0.75;
       var st = $("stage").getBoundingClientRect();
       var narrow = st.width < 700;
       var pageH = Math.min(st.height - 20, (narrow ? st.width - 20 : (st.width - 140) / 2) / ratio);
       var pageW = pageH * ratio;
-      var targetW = Math.min(1100, Math.round(pageW * Math.min(window.devicePixelRatio || 1, 2)));
       var imgs = [];
-      for (var i = 1; i <= n; i++) {
-        if (my !== token) return;
-        var pg = await pdf.getPage(i);
-        var v0 = pg.getViewport({ scale: 1 });
-        var vp = pg.getViewport({ scale: targetW / v0.width });
-        var cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-        var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
-        await pg.render({ canvasContext: ctx, viewport: vp }).promise;
-        imgs.push(cv.toDataURL("image/jpeg", 0.85));
-        loadBar.style.width = Math.round(i / n * 100) + "%";
-        loadTxt.textContent = "Preparing page " + i + " of " + n + "…";
-        pg.cleanup();
+      if (m.kind === "images") {
+        var paths = (m.image_paths || []).slice(0, MAX_PAGES), done = 0;
+        imgs = paths.map(function (p) { return url(p); });
+        await new Promise(function (resolve) {
+          if (!imgs.length) return resolve();
+          imgs.forEach(function (u) {
+            var im = new Image();
+            im.onload = im.onerror = function () {
+              done++; loadBar.style.width = Math.round(done / imgs.length * 100) + "%";
+              loadTxt.textContent = "Loading page " + done + " of " + imgs.length + "…";
+              if (done === imgs.length) resolve();
+            };
+            im.src = u;
+          });
+        });
+      } else {
+        var pdf = await pdfjsLib.getDocument({ url: url(m.pdf_path) }).promise;
+        var n = Math.min(pdf.numPages, MAX_PAGES);
+        var targetW = Math.min(1100, Math.round(pageW * Math.min(window.devicePixelRatio || 1, 2)));
+        for (var i = 1; i <= n; i++) {
+          if (my !== token) return;
+          var pg = await pdf.getPage(i);
+          var v0 = pg.getViewport({ scale: 1 });
+          var vp = pg.getViewport({ scale: targetW / v0.width });
+          var cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+          var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+          await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+          imgs.push(cv.toDataURL("image/jpeg", 0.85));
+          loadBar.style.width = Math.round(i / n * 100) + "%";
+          loadTxt.textContent = "Preparing page " + i + " of " + n + "…";
+          pg.cleanup();
+        }
       }
       if (my !== token) return;
       bookEl.style.width = (narrow ? pageW : pageW * 2) + "px"; bookEl.style.height = pageH + "px";
@@ -527,7 +644,7 @@
       flip.on("flip", updateCount);
       updateCount();
       loadEl.classList.remove("on");
-    } catch (e) { loadTxt.textContent = "Couldn’t open this PDF: " + ((e && e.message) || e); loadBar.style.width = "0"; }
+    } catch (e) { loadTxt.textContent = "Couldn’t open this magazine: " + ((e && e.message) || e); loadBar.style.width = "0"; }
   }
   function updateCount() { if (flip) countEl.textContent = "Page " + (flip.getCurrentPageIndex() + 1) + " of " + flip.getPageCount(); }
   // The flipbook library removes its container element from the page when destroyed,
