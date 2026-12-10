@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flipshelf</title>
+<meta name="description" content="Upload a PDF and read it like a magazine.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">Flip<span>shelf</span></a>
+  <nav>
+    <a href="#/" id="navBrowse">Browse</a>
+    <a href="#/mine" id="navMine">My magazines</a>
+    <a href="#/admin" id="navAdmin" hidden>Admin</a>
+    <button class="btn ghost" id="authBtn">Sign in</button>
+  </nav>
+</header>
+
+<main id="view"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="authDlg">
+  <form method="dialog" id="authForm">
+    <h2 id="authTitle">Sign in</h2>
+    <label id="nameRow" hidden>Display name<input id="authName" autocomplete="nickname" maxlength="40"></label>
+    <label>Email<input id="authEmail" type="email" required autocomplete="email"></label>
+    <label>Password<input id="authPass" type="password" required minlength="8" autocomplete="current-password"></label>
+    <p class="err" id="authErr"></p>
+    <div class="row">
+      <button class="btn" id="authSubmit" type="submit">Sign in</button>
+      <button class="btn ghost" type="button" id="authCancel">Cancel</button>
+    </div>
+    <p class="swap"><a href="#" id="authSwap">New here? Create an account</a></p>
+  </form>
+</dialog>
+
+<dialog id="reportDlg">
+  <form method="dialog" id="reportForm">
+    <h2>Report this magazine</h2>
+    <label>Reason
+      <select id="repReason">
+        <option value="copyright">Copyright / not theirs to share</option>
+        <option value="inappropriate">Inappropriate content</option>
+        <option value="spam">Spam or scam</option>
+        <option value="other">Something else</option>
+      </select>
+    </label>
+    <label>Details (optional)<textarea id="repDetails" rows="3" maxlength="1000"></textarea></label>
+    <p class="err" id="repErr"></p>
+    <div class="row">
+      <button class="btn" type="submit" id="repSubmit">Send report</button>
+      <button class="btn ghost" type="button" id="repCancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="reader" role="dialog" aria-modal="true" aria-label="Magazine reader">
+  <div class="rbar">
+    <b id="rTitle"></b>
+    <span class="racts"><button id="rShare">Copy link</button><button id="rEmbed">Embed</button><button id="rReport">Report</button><button id="rClose">Close ✕</button></span>
+  </div>
+  <div id="stage">
+    <div id="load"><div id="loadTxt">Preparing pages…</div><div class="prog"><i id="loadBar"></i></div></div>
+    <button class="nav" id="prev" aria-label="Previous page">‹</button>
+    <div id="book"></div>
+    <button class="nav" id="next" aria-label="Next page">›</button>
+  </div>
+  <div class="foot" id="count"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
