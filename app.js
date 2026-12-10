@@ -72,6 +72,20 @@
   function paintNav() {
     $("authBtn").textContent = user ? "Sign out" : "Sign in";
     $("navAdmin").hidden = !isAdmin();
+    refreshBadge();
+  }
+  // Admin tab badge: pending sign-ups + open reports
+  async function refreshBadge() {
+    var a = $("navAdmin");
+    if (!isAdmin()) return;
+    var p = await sb.from("profiles").select("id", { count: "exact", head: true }).eq("status", "pending");
+    var r = await sb.from("reports").select("id", { count: "exact", head: true }).eq("status", "open");
+    var np = p.count || 0, nr = r.count || 0, n = np + nr;
+    a.textContent = "Admin";
+    if (n) {
+      a.appendChild(el("span", { class: "badge", text: String(n) }));
+      a.title = np + " waiting for approval, " + nr + " open report" + (nr === 1 ? "" : "s");
+    } else a.removeAttribute("title");
   }
   async function removeMagazine(m) {
     var d = await sb.from("magazines").delete().eq("id", m.id);
@@ -131,6 +145,7 @@
     var h = location.hash || "#/";
     var parts = h.replace(/^#\/?/, "").split("/");
     document.body.classList.toggle("embed", parts[0] === "embed");
+    refreshBadge();
     document.querySelectorAll("nav a").forEach(function (a) { a.classList.remove("on"); });
     if (parts[0] === "embed" && parts[1]) { openMagazineById(parts[1], true); return; }
     if (parts[0] === "m" && parts[1]) { openMagazineById(parts[1], false); return; }
@@ -434,6 +449,7 @@
 
   async function loadReports(box) {
     head(box, "Reports", "Open reports from readers.");
+    refreshBadge();
     var r = await sb.from("reports").select("*, magazines(id,title,owner_name,pdf_path,cover_path)").eq("status", "open").order("created_at", { ascending: false });
     if (r.error) { box.appendChild(el("p", { class: "err", text: r.error.message })); return; }
     if (!r.data.length) { box.appendChild(el("p", { class: "sub", text: "No open reports." })); return; }
@@ -460,6 +476,7 @@
 
   async function loadPeople(box) {
     head(box, "People", "New sign-ups wait here until you approve them. Pending and suspended people can read but not upload.");
+    refreshBadge();
     var r = await sb.from("profiles").select("*").order("created_at", { ascending: false });
     if (r.error) { box.appendChild(el("p", { class: "err", text: r.error.message })); return; }
     var order = { pending: 0, approved: 1, suspended: 2 };
