@@ -85,3 +85,9 @@ dialog label{display:block;margin:10px 0;font-size:14px;color:var(--mute)}
 .embed #reader .racts{display:none}
 .embed #reader .rbar{justify-content:center}
 @media (max-width:640px){.rbar{flex-wrap:wrap}}
+
+.imglist{margin:4px 0 10px;max-height:260px;overflow:auto}
+.imgrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-top:1px solid var(--line);font-size:14px}
+.imgrow span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imgrow .acts{display:flex;gap:6px}
+.imgrow .btn{padding:3px 10px;font-size:13px}
