@@ -503,23 +503,50 @@
   }
 
   async function loadInvites(box, peopleBox) {
-    head(box, "Add users", "Add someone’s email. When they sign up with it, they’re approved automatically. (To create a ready-made account instead, use Authentication → Add user in the Supabase dashboard.)");
-    var input = el("input", { type: "email", placeholder: "person@example.com", "aria-label": "Email to pre-approve" });
-    var form = el("form", { class: "inline" }, [input, el("button", { class: "btn", type: "submit", text: "Pre-approve" })]);
+    head(box, "Add users", "Paste one or more emails. When someone signs up with one, they’re approved automatically. (To create a ready-made account instead, use Authentication → Add user in the Supabase dashboard.)");
+    var input = el("textarea", { rows: "3", placeholder: "Paste one or many emails, separated by commas, spaces or new lines", "aria-label": "Emails to pre-approve" });
+    input.style.cssText = "flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font:15px system-ui,sans-serif";
+    var addBtn = el("button", { class: "btn", type: "submit", text: "Pre-approve" });
+    var form = el("form", { class: "inline" }, [input, addBtn]);
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
-      var email = input.value.trim().toLowerCase();
-      if (!email) return;
-      var existing = await sb.from("profiles").select("id,status").ilike("email", email).maybeSingle();
-      if (existing.data) {
-        var u = await sb.from("profiles").update({ status: "approved" }).eq("id", existing.data.id);
-        toast(u.error ? u.error.message : "They already have an account — approved.");
-        loadPeople(peopleBox);
-      } else {
-        var i = await sb.from("invites").upsert({ email: email });
-        toast(i.error ? i.error.message : "Pre-approved. They’ll be approved when they sign up.");
+      var seen = {}, emails = [], bad = 0;
+      input.value.split(/[\s,;]+/).forEach(function (t) {
+        t = t.trim().toLowerCase(); if (!t) return;
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) { bad++; return; }
+        if (!seen[t]) { seen[t] = 1; emails.push(t); }
+      });
+      if (!emails.length) { toast(bad ? "Those don’t look like email addresses." : "Paste at least one email."); return; }
+      addBtn.disabled = true;
+      var ex = await sb.from("profiles").select("id,email,status").in("email", emails);
+      if (ex.error) { toast(ex.error.message); addBtn.disabled = false; return; }
+      var have = {}, toApprove = [], suspended = 0, alreadyOk = 0;
+      ex.data.forEach(function (p) {
+        have[p.email.toLowerCase()] = 1;
+        if (p.status === "pending") toApprove.push(p.id);
+        else if (p.status === "suspended") suspended++;
+        else alreadyOk++;
+      });
+      var fresh = emails.filter(function (m) { return !have[m]; });
+      var approvedNow = 0, invitedNow = 0, err = null;
+      if (toApprove.length) {
+        var u = await sb.from("profiles").update({ status: "approved" }).in("id", toApprove);
+        if (u.error) err = u.error; else approvedNow = toApprove.length;
       }
-      input.value = ""; loadInvites(box, peopleBox);
+      if (fresh.length && !err) {
+        var i = await sb.from("invites").upsert(fresh.map(function (m) { return { email: m }; }));
+        if (i.error) err = i.error; else invitedNow = fresh.length;
+      }
+      addBtn.disabled = false;
+      if (err) { toast(err.message); return; }
+      var parts = [];
+      if (invitedNow) parts.push(invitedNow + " pre-approved");
+      if (approvedNow) parts.push(approvedNow + " existing account" + (approvedNow === 1 ? "" : "s") + " approved");
+      if (alreadyOk) parts.push(alreadyOk + " already approved");
+      if (suspended) parts.push(suspended + " suspended (left alone)");
+      if (bad) parts.push(bad + " not an email");
+      toast(parts.join(", ") + ".");
+      input.value = ""; loadInvites(box, peopleBox); loadPeople(peopleBox);
     });
     box.appendChild(form);
     var r = await sb.from("invites").select("*").order("created_at", { ascending: false });
