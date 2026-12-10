@@ -579,7 +579,10 @@
 
   async function openMagazineById(id, embed) {
     if (current && current.id === id && reader.classList.contains("open")) return;
-    var r = await sb.from("magazines").select("*").eq("id", id).maybeSingle();
+    // Fetched by id through a database function, so unlisted magazines open by link
+    // without the table itself being readable by everyone.
+    var rr = await sb.rpc("get_magazine", { mag_id: id });
+    var r = { error: rr.error, data: rr.data && rr.data[0] };
     if (r.error || !r.data) {
       if (embed) { view.textContent = "This magazine isn’t available."; return; }
       toast("Magazine not found"); location.hash = "#/"; return;
